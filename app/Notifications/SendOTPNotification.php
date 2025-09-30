@@ -28,7 +28,7 @@ class SendOTPNotification extends Notification
      */
     public function via(object $notifiable): array
     {
-    return ['mail', 'database']; // email + enregistrement dans la base
+    return ['mail']; //  'database' email + enregistrement dans la base
     }
 
 
@@ -46,6 +46,8 @@ class SendOTPNotification extends Notification
             'user' => $notifiable,
     ]);
     }
+
+
 
     /**
      * Get the array representation of the notification.

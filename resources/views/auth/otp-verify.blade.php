@@ -37,7 +37,7 @@
                         </div>
                         @endif
 
-                        <form method="POST" action="{{ route('otp.verify') }}">
+                        <form method="POST" action="{{ route('otp.verify', ['token' => $token]) }}">
                             @csrf
 
                             <div class="mb-3">

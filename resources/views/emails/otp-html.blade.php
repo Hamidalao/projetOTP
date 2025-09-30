@@ -58,7 +58,8 @@
     <div class="card">
         <h2 style="text-align:center;">Vérification par OTP</h2>
 
-        <p>Bonjour {{ $user->name ?? 'utilisateur' }},</p>
+        <p>Bonjour {{ $user->name ?? $user->email ?? 'utilisateur' }},</p>
+
 
         <p>Voici votre code de vérification :</p>
 

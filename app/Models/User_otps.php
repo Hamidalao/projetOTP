@@ -16,6 +16,7 @@ class User_otps extends Model
     protected $fillable = [
         'user_id',
         'otp_code',
+        'token',
         'expires_at',       
     ];
 

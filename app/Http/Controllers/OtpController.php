@@ -10,6 +10,7 @@ use App\Notifications\SendOTPNotification;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 
 class OtpController extends Controller
 {
@@ -26,128 +27,118 @@ class OtpController extends Controller
      */
     public function sendOtp(Request $request)
     {
-        // Validation de l'email (doit exister dans la table `users`)
+        // Valide que l'email est requis, bien formé et existe dans la base
         $request->validate([
             'email' => 'required|email|exists:users,email',
         ]);
 
-        // Limite le nombre de tentatives d'envoi d'OTP (anti-spam)
+        // Limite anti-spam : max 3 OTP demandés par IP
         if (RateLimiter::tooManyAttempts('otp-request|' . $request->ip(), 3)) {
             return back()->withErrors(['email' => 'Trop de tentatives. Réessaie plus tard.']);
         }
-        // Enregistre une tentative d'envoi d'OTP pour cette IP (incrémente le compteur)
+
+        // Incrémente le compteur pour cette IP
         // tooManyAttempts(...) : vérifie si la limite est atteinte.
         // hit(...) : incrémente le compteur pour la clé donnée.
         RateLimiter::hit('otp-request|' . $request->ip());
 
-        // Récupère l'utilisateur correspondant à l'email
+        // Récupère l'utilisateur à partir de l'email
         $user = User::where('email', $request->email)->first();
 
-        // Vérifie si un OTP encore valide a déjà été généré
+        // Vérifie s’il existe déjà un OTP non expiré
         $existingOtp = User_otps::where('user_id', $user->id)
             ->where('expires_at', '>', now())
             ->first();
 
         if ($existingOtp) {
-            // Si un OTP valide existe, on n'en renvoie pas un nouveau
             return back()->with('status', 'Un code vous a déjà été envoyé. Vérifiez votre e-mail.');
         }
 
-        // Génération sécurisée d'un OTP aléatoire à 6 chiffres
+        // Génère un code OTP aléatoire à 6 chiffres
         // mais tu pourrais utiliser Str::random(6) si tu veux des lettres + chiffres (alphanumérique).
         $otp = random_int(100000, 999999);
 
-        // Suppression des OTPs précédents pour éviter les conflits
+        // Génère un token UUID unique qui servira d'identifiant temporaire
+        $token = Str::uuid();
+
+        // Supprime les anciens OTP de ce user
         User_otps::where('user_id', $user->id)->delete();
 
-        // Sauvegarde du nouvel OTP hashé et temporaire (5 minutes)
-        User_otps::create([
+        // Crée et stocke l'OTP (hashé) + le token + expiration
+        $otpEntry = User_otps::create([
             'user_id' => $user->id,
             'otp_code' => Hash::make($otp),
+            'token' => $token,
             'expires_at' => now()->addMinutes(5),
         ]);
 
-        // Stocke temporairement l'utilisateur en session
-        session(['otp_user_id' => $user->id]);
-
-        // Envoie l'OTP par e-mail via une Notification
+        // Envoie le code OTP à l'utilisateur par e-mail
         $user->notify(new SendOTPNotification($otp));
 
-        return redirect()->route('otp.verify.form')
+        // Redirige vers le formulaire de vérification avec le token dans l'URL
+        return redirect()->route('otp.verify.form', ['token' => $token])
             ->with('status', 'Un code a été envoyé à votre adresse email.');
     }
 
     /**
-     * Affiche le formulaire de saisie de l’OTP.
+     * Affiche le formulaire de saisie de l’OTP avec le token fourni.
      */
-    public function verifyForm()
+    public function verifyForm(string $token)
     {
-        return view('auth.otp-verify');
+        return view('auth.otp-verify', ['token' => $token]);
     }
 
     /**
-     * Vérifie le code OTP entré par l’utilisateur.
+     * Vérifie le code OTP saisi par l'utilisateur, lié au token.
      */
-    public function verifyOtp(Request $request)
+    public function verifyOtp(Request $request, string $token)
     {
-        // Récupération de l'utilisateur via la session ou fallback IP
-        $userId = session('otp_user_id') ?? $request->ip();
-        $rateLimiterKey = 'otp-verify|' . $userId;
+        // Utilise le token comme clé pour limiter les tentatives de validation (anti-brute-force)
+        $rateLimiterKey = 'otp-verify|' . $token;
 
-        // Limite les tentatives de vérification (anti-brute-force)
         if (RateLimiter::tooManyAttempts($rateLimiterKey, 5)) {
             $seconds = RateLimiter::availableIn($rateLimiterKey);
             return back()->withErrors([
-                'otp' => "Trop de tentatives. Veuillez réessayer dans $seconds seconde(s)."
+                'otp' => "Trop de tentatives. Réessayez dans $seconds seconde(s)."
             ]);
         }
 
+        // Incrémente le compteur de tentatives pour ce token
         RateLimiter::hit($rateLimiterKey);
 
-        // Validation du champ OTP
+        // Valide que le champ OTP est requis et numérique
         $request->validate([
-            'otp' => 'required|numeric',
+            'otp' => 'required|digits:6', // chiffre seulement, exactement 6
+            // 'otp' => 'required|numeric',
+            // 'otp' => 'required|alpha_num|size:6',
         ]);
 
-        // Récupère l'utilisateur depuis la session
-        $userId = session('otp_user_id');
+        // Récupère l'entrée OTP correspondant au token
+        $userOtp = User_otps::where('token', $token)->first();
 
-        if (!$userId) {
-            return redirect()->route('otp.request.form')
-                ->withErrors(['otp' => 'Session expirée. Veuillez demander un nouveau code.']);
-        }
-
-        $user = User::find($userId);
-
-        if (!$user) {
-            return back()->withErrors(['otp' => 'Utilisateur non trouvé.']);
-        }
-
-        // Récupère le dernier OTP généré pour ce user
-        $userOtp = User_otps::where('user_id', $user->id)
-            ->latest('created_at')
-            ->first();
-
-        // Vérifie que le code existe et n'est pas expiré
+        // Vérifie que le token est valide et que l'OTP n'est pas expiré
         if (!$userOtp || $userOtp->expires_at < now()) {
             return back()->withErrors(['otp' => 'Le code est invalide ou expiré.']);
         }
 
-        // Vérifie que le code saisi correspond au code hashé
+        // Vérifie que le code saisi correspond au code stocké (hashé)
         if (!Hash::check($request->otp, $userOtp->otp_code)) {
             return back()->withErrors(['otp' => 'Le code est invalide.']);
         }
 
-        // Supprime le code OTP après validation (sécurité)
+        // Récupère l'utilisateur lié à l'OTP
+        $user = $userOtp->user;
+
+        // Supprime l'OTP de la base (utilisable une seule fois)
         $userOtp->delete();
 
-        // Réinitialise le compteur d'échecs OTP
+        // Réinitialise les tentatives pour ce token
         RateLimiter::clear($rateLimiterKey);
 
-        // Connecte l'utilisateur et supprime l'ID de la session
-        session()->forget('otp_user_id');
+        // Connecte l'utilisateur à Laravel (Auth)
         Auth::login($user);
 
+        // Redirige vers le dashboard ou page protégée
         return redirect()->route('dashboard');
     }
 }

@@ -28,14 +28,5 @@ Route::middleware(['auth'])->group(function () {
 Route::get('/otp/request', [OtpController::class, 'requestOtpForm'])->name('otp.request.form');
 Route::post('/otp/request', [OtpController::class, 'sendOtp'])->name('otp.request');
 
-Route::get('/otp/verify', [OtpController::class, 'verifyForm'])->name('otp.verify.form');
-Route::post('/otp/verify', [OtpController::class, 'verifyOtp'])->name('otp.verify');
-
-
-// Schema::create('user_otps', function (Blueprint $table) {
-//     $table->id();
-//     $table->foreignId('user_id')->constrained()->onDelete('cascade');
-//     $table->string('otp_code');
-//     $table->timestamp('expires_at');
-//     $table->timestamps();
-// });
+Route::get('/otp/verify/{token}', [OtpController::class, 'verifyForm'])->name('otp.verify.form');
+Route::post('/otp/verify/{token}', [OtpController::class, 'verifyOtp'])->name('otp.verify');
