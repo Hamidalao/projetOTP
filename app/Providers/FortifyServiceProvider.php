@@ -103,10 +103,11 @@ class FortifyServiceProvider extends ServiceProvider
         }
     );
 
-
-    RateLimiter::for('otp-request', function (Request $request) {
-    return Limit::perMinute(3)->by($request->ip());
+    RateLimiter::for('otp-verify', function (Request $request) {
+    $userId = session('otp_user_id') ?? $request->ip(); // fallback sur IP si session vide
+    return Limit::perMinute(5)->by('otp-verify|' . $userId);
     });
+
 
 
 }

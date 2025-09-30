@@ -31,6 +31,12 @@ class SendOTPNotification extends Notification
     return ['mail', 'database']; // email + enregistrement dans la base
     }
 
+
+    public function delay(object $notifiable)
+    {
+    return now()->addSeconds(5);
+    }
+
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage)
@@ -48,8 +54,11 @@ class SendOTPNotification extends Notification
      */
     public function toArray(object $notifiable): array
     {
+
         return [
-            //
+        'otp_preview' => substr($this->otp, 0, 3) . '***',
+        'message' => 'Un code OTP vous a été envoyé.',
         ];
+
     }
 }

@@ -49,4 +49,11 @@ class User extends Authenticatable
         ];
     }
 
+
+    public function otps()
+    {
+    return $this->hasMany(User_otps::class,'user_id', 'id');
+    }
+
+
 }
